@@ -1,1 +1,5 @@
-{"v":1,"iteraciones":600000,"usuarios":[]}
+{
+ "v": 2,
+ "iteraciones": 600000,
+ "usuarios": []
+}
