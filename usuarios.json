@@ -1,5 +1,11 @@
 {
  "v": 2,
  "iteraciones": 600000,
- "usuarios": []
+ "usuarios": [
+  {
+   "sal": "C1I6Ix6mY1WpiTqVBSMKoA==",
+   "iv": "IJF50EdycXxZMKrA",
+   "clave": "WpfO6poj0cNOCNUMZulZ4DwmtQj6ozDNvJT3hCtB3Csw7yLp7PO9+gRRwqRhmsQW"
+  }
+ ]
 }
