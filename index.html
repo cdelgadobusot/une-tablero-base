@@ -44,10 +44,8 @@
 (() => {
   const texto = new TextEncoder();
   const deB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-  const aB64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b)));
   const nota = document.getElementById('nota');
   const boton = document.getElementById('entrar');
-  const CLAVE_SESION = 'une-tablero-base:k';
   const traer = async (f) => { const r = await fetch(f, { cache: 'no-store' }); if (!r.ok) throw new Error('red'); return r.json(); };
 
   async function abrir(claveBruta) {
@@ -58,25 +56,21 @@
     document.open(); document.write(html); document.close();
   }
 
+  // El nombre no se publica: la clave propia sale del nombre y la contraseña juntos, y se prueba contra cada entrada
+  // (en paralelo). Solo la que corresponde abre la clave del tablero. La clave no se guarda: al recargar se pide otra vez.
   async function desenvolver(usuario, contrasena) {
     const usuarios = await traer('usuarios.json');
-    const huella = await crypto.subtle.digest('SHA-256', texto.encode(usuario.trim().toLowerCase()));
-    const id = [...new Uint8Array(huella)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
-    const u = usuarios.usuarios.find((x) => x.id === id);
-    if (!u) throw new Error('acceso');
-    const base = await crypto.subtle.importKey('raw', texto.encode(contrasena.normalize('NFKC')), 'PBKDF2', false, ['deriveKey']);
-    const propia = await crypto.subtle.deriveKey(
-      { name: 'PBKDF2', salt: deB64(u.sal), iterations: usuarios.iteraciones, hash: 'SHA-256' },
-      base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
-    try { return await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deB64(u.iv) }, propia, deB64(u.clave)); }
+    const base = await crypto.subtle.importKey('raw',
+      texto.encode(`${usuario.trim().toLowerCase()}\n${contrasena.normalize('NFKC')}`), 'PBKDF2', false, ['deriveKey']);
+    const probar = async (u) => {
+      const propia = await crypto.subtle.deriveKey(
+        { name: 'PBKDF2', salt: deB64(u.sal), iterations: usuarios.iteraciones, hash: 'SHA-256' },
+        base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+      return crypto.subtle.decrypt({ name: 'AES-GCM', iv: deB64(u.iv) }, propia, deB64(u.clave));
+    };
+    try { return await Promise.any(usuarios.usuarios.map(probar)); }
     catch { throw new Error('acceso'); }
   }
-
-  // Si ya entró en esta pestaña, al recargar no se le vuelve a pedir (se borra al cerrar la pestaña).
-  try {
-    const guardada = sessionStorage.getItem(CLAVE_SESION);
-    if (guardada) abrir(deB64(guardada)).catch(() => { try { sessionStorage.removeItem(CLAVE_SESION); } catch {} });
-  } catch {}
 
   document.getElementById('ingreso').addEventListener('submit', async (ev) => {
     ev.preventDefault();
@@ -84,7 +78,6 @@
     boton.disabled = true; nota.className = ''; nota.textContent = 'Comprobando…';
     try {
       const k = await desenvolver(document.getElementById('usuario').value, document.getElementById('contrasena').value);
-      try { sessionStorage.setItem(CLAVE_SESION, aB64(k)); } catch {}
       nota.textContent = 'Abriendo el tablero…';
       await abrir(k);
     } catch (e) {
