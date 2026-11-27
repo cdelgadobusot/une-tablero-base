@@ -1,0 +1,10 @@
+# Solo se publica lo de esta lista. La página sin cifrar y las claves nunca entran (viven en ~/une-datos).
+*
+!.gitignore
+!index.html
+!usuarios.json
+!datos.json
+!robots.txt
+!.nojekyll
+!README.md
+!tablero.mjs

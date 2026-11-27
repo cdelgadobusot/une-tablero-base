@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<title>UNE · Tablero de la base</title>
+<style>
+  :root { --fondo:#0f1e3d; --tarjeta:#ffffff; --tinta:#14213d; --tenue:#5b6478; --linea:#d6dbe6; --acento:#257de0; --mal:#c0392b; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; padding:16px; background:var(--fondo);
+         font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--tinta); }
+  main { width:100%; max-width:380px; background:var(--tarjeta); border-radius:16px; padding:28px; box-shadow:0 20px 50px rgba(0,0,0,.35); }
+  .marca { font:600 12px/1 ui-monospace,monospace; letter-spacing:.14em; text-transform:uppercase; color:var(--tenue); margin:0; }
+  h1 { font-size:22px; margin:8px 0 4px; }
+  p.sub { margin:0 0 20px; color:var(--tenue); font-size:14px; }
+  label { display:block; font-size:14px; font-weight:600; margin:14px 0 6px; }
+  input { width:100%; padding:11px 12px; border:1px solid var(--linea); border-radius:10px; font:inherit; }
+  input:focus { outline:2px solid var(--acento); outline-offset:1px; border-color:var(--acento); }
+  button { width:100%; margin-top:20px; padding:12px; border:0; border-radius:10px; background:var(--acento); color:#fff; font:600 16px/1 inherit; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:wait; }
+  #nota { min-height:22px; margin:12px 0 0; font-size:14px; }
+  #nota.mal { color:var(--mal); }
+  .pie { margin:18px 0 0; font-size:12px; color:var(--tenue); }
+</style>
+</head>
+<body>
+<main>
+  <p class="marca">UNE · Uso interno</p>
+  <h1>Tablero de la base</h1>
+  <p class="sub">Acceso solo con usuario y contraseña.</p>
+  <form id="ingreso" autocomplete="on">
+    <label for="usuario">Usuario</label>
+    <input id="usuario" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+    <label for="contrasena">Contraseña</label>
+    <input id="contrasena" name="password" type="password" autocomplete="current-password" required>
+    <button id="entrar" type="submit">Entrar</button>
+    <p id="nota" role="status" aria-live="polite"></p>
+  </form>
+  <p class="pie">Los datos viajan cifrados y se abren en tu navegador. No compartas tu contraseña.</p>
+</main>
+<script>
+(() => {
+  const texto = new TextEncoder();
+  const deB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const aB64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b)));
+  const nota = document.getElementById('nota');
+  const boton = document.getElementById('entrar');
+  const CLAVE_SESION = 'une-tablero-base:k';
+  const traer = async (f) => { const r = await fetch(f, { cache: 'no-store' }); if (!r.ok) throw new Error('red'); return r.json(); };
+
+  async function abrir(claveBruta) {
+    const cifrado = await traer('datos.json');
+    const clave = await crypto.subtle.importKey('raw', claveBruta, 'AES-GCM', false, ['decrypt']);
+    const claro = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deB64(cifrado.iv) }, clave, deB64(cifrado.datos));
+    const html = new TextDecoder().decode(claro);
+    document.open(); document.write(html); document.close();
+  }
+
+  async function desenvolver(usuario, contrasena) {
+    const usuarios = await traer('usuarios.json');
+    const huella = await crypto.subtle.digest('SHA-256', texto.encode(usuario.trim().toLowerCase()));
+    const id = [...new Uint8Array(huella)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
+    const u = usuarios.usuarios.find((x) => x.id === id);
+    if (!u) throw new Error('acceso');
+    const base = await crypto.subtle.importKey('raw', texto.encode(contrasena.normalize('NFKC')), 'PBKDF2', false, ['deriveKey']);
+    const propia = await crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt: deB64(u.sal), iterations: usuarios.iteraciones, hash: 'SHA-256' },
+      base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    try { return await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deB64(u.iv) }, propia, deB64(u.clave)); }
+    catch { throw new Error('acceso'); }
+  }
+
+  // Si ya entró en esta pestaña, al recargar no se le vuelve a pedir (se borra al cerrar la pestaña).
+  try {
+    const guardada = sessionStorage.getItem(CLAVE_SESION);
+    if (guardada) abrir(deB64(guardada)).catch(() => { try { sessionStorage.removeItem(CLAVE_SESION); } catch {} });
+  } catch {}
+
+  document.getElementById('ingreso').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    if (!window.crypto?.subtle) { nota.className = 'mal'; nota.textContent = 'Este navegador no puede abrir el tablero. Usa Chrome, Edge, Safari o Firefox actualizados.'; return; }
+    boton.disabled = true; nota.className = ''; nota.textContent = 'Comprobando…';
+    try {
+      const k = await desenvolver(document.getElementById('usuario').value, document.getElementById('contrasena').value);
+      try { sessionStorage.setItem(CLAVE_SESION, aB64(k)); } catch {}
+      nota.textContent = 'Abriendo el tablero…';
+      await abrir(k);
+    } catch (e) {
+      nota.className = 'mal';
+      nota.textContent = e.message === 'acceso' ? 'Usuario o contraseña incorrectos.' : 'No se pudo cargar. Revisa tu conexión e inténtalo de nuevo.';
+      boton.disabled = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>
